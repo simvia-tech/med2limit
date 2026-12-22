@@ -47,9 +47,29 @@ NODE_REORDER = {
 }
 
 
+# Corner nodes of each face, as local indices in the MED connectivity.
+_TETRA_FACES = ((0, 1, 2), (0, 1, 3), (1, 2, 3), (0, 2, 3))
+_PENTA_FACES = ((0, 1, 2), (3, 4, 5),
+                (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5))
+_HEXA_FACES = ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4),
+               (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))
+SOLID_FACES = {
+    "C3D4": _TETRA_FACES, "C3D10": _TETRA_FACES,
+    "C3D6": _PENTA_FACES, "C3D15": _PENTA_FACES,
+    "C3D8": _HEXA_FACES, "C3D20": _HEXA_FACES,
+}
+
+SHELL_CORNER_COUNT = {"S3": 3, "STRI65": 3, "S4": 4, "S8R": 4}
+
+
 def med_to_limit(geo_type):
     """Return the LIMIT name for a MEDCoupling geometric type, or a placeholder."""
     return MED_TO_LIMIT.get(geo_type, f"UNKNOWN_{geo_type}")
+
+
+def is_supported(elem_type: str) -> bool:
+    """False for the UNKNOWN_* placeholders, which LIMIT cannot import."""
+    return elem_type in MED_TO_LIMIT.values()
 
 
 def is_shell(elem_type: str) -> bool:

@@ -33,6 +33,7 @@ ACTIVE_NSETS = []
 # PROF_/SW_ for the LIMIT set prefixes, solset/surfset for the property sets.
 LIMIT_PREFIXES = []
 PROPERTY_PREFIXES = []
+KEEP_SOLID_FACES = False
 
 USE_IN_SCRIPT_CONFIGURATION = False
 
@@ -52,6 +53,7 @@ class RunConfig:
     # silently re-break the PROF_/SW_ classification.
     limit_prefixes: List[str] = field(default_factory=list)
     property_prefixes: List[str] = field(default_factory=list)
+    keep_solid_faces: bool = False
 
 
 def _parse_name_list(text_value: str):
@@ -70,6 +72,7 @@ def _from_in_script_config():
         nsets=list(ACTIVE_NSETS),
         limit_prefixes=list(LIMIT_PREFIXES),
         property_prefixes=list(PROPERTY_PREFIXES),
+        keep_solid_faces=KEEP_SOLID_FACES,
     )
 
 
@@ -94,6 +97,11 @@ def _from_cli():
              "thickness, i.e. LIMIT Property Sets, matched case-insensitively "
              "(default: solset,surfset)",
     )
+    parser.add_argument(
+        "--keep-solid-faces", action="store_true",
+        help="Also export the 2D elements that only mesh faces of solids "
+             "(left out by default: LIMIT would read them as shells)",
+    )
     args, _unknown = parser.parse_known_args()
 
     return RunConfig(
@@ -105,6 +113,7 @@ def _from_cli():
         nsets=_parse_name_list(args.nsets),
         limit_prefixes=_parse_name_list(args.limit_prefixes),
         property_prefixes=_parse_name_list(args.property_prefixes),
+        keep_solid_faces=args.keep_solid_faces,
     )
 
 
@@ -123,6 +132,7 @@ def main():
     print(f"  nsets             : {config.nsets}")
     print(f"  limit_prefixes    : {config.limit_prefixes or 'default'}")
     print(f"  property_prefixes : {config.property_prefixes or 'default'}")
+    print(f"  keep_solid_faces  : {config.keep_solid_faces}")
 
     if not os.path.exists(config.input_med):
         print(f"ERROR: Input file not found: {config.input_med}")
@@ -140,6 +150,7 @@ def main():
         active_nsets=config.nsets,
         limit_prefixes=config.limit_prefixes or None,
         property_prefixes=config.property_prefixes or None,
+        keep_solid_faces=config.keep_solid_faces,
     )
     return 0 if converter.convert() else 1
 

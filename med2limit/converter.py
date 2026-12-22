@@ -28,7 +28,8 @@ class MEDToLimitConverter:
     def __init__(self, med_filename, linp_filename, lui_filename,
                  orientation_med_filename=None,
                  active_groups=None, active_nsets=None,
-                 limit_prefixes=None, property_prefixes=None):
+                 limit_prefixes=None, property_prefixes=None,
+                 keep_solid_faces=False):
         self.med_filename = med_filename
         self.linp_filename = linp_filename
         self.lui_filename = lui_filename
@@ -38,6 +39,7 @@ class MEDToLimitConverter:
         # None means "use the built-in conventions" (see element_types.py).
         self.limit_prefixes = limit_prefixes
         self.property_prefixes = property_prefixes
+        self.keep_solid_faces = keep_solid_faces
 
         # Filled at runtime
         self.reader = None
@@ -100,6 +102,8 @@ class MEDToLimitConverter:
             self.mesh, self.shell_meta,
             requested_groups=self.active_groups,
             requested_nsets=self.active_nsets,
+            fields=self.fields,
+            keep_solid_faces=self.keep_solid_faces,
         )
         self.filter.apply()
         print(f"  Active elements: {len(self.filter.active_elem_ids)}")

@@ -5,7 +5,15 @@ Also applies shell metadata (orientations and thickness) to the active
 shell elements by geometric signature lookup.
 """
 
-from .element_types import is_shell, is_solid
+from collections import Counter
+
+from .element_types import (
+    is_shell,
+    is_solid,
+    is_supported,
+    SHELL_CORNER_COUNT,
+    SOLID_FACES,
+)
 from .orientation import build_active_shell_signatures
 
 
@@ -21,9 +29,12 @@ class ActiveFilter:
     - has_shell_elements / has_solid_elements: bool
     """
 
-    def __init__(self, mesh, shell_metadata, requested_groups=None, requested_nsets=None):
+    def __init__(self, mesh, shell_metadata, requested_groups=None, requested_nsets=None,
+                 fields=None, keep_solid_faces=False):
         self.mesh = mesh
         self.shell_metadata = shell_metadata
+        self.fields = fields
+        self.keep_solid_faces = keep_solid_faces
         # Accept the MED spelling (SW_POA_1) as well as the LIMIT one (SW_POA1)
         self.requested_groups = {mesh._clean(g) for g in requested_groups or []}
         self.requested_nsets = set(requested_nsets or [])
@@ -38,6 +49,9 @@ class ActiveFilter:
     # ------------------------------------------------------------------ public
 
     def apply(self):
+        self._drop_unsupported_elements()
+        if not self.keep_solid_faces:
+            self._drop_solid_faces()
         selected = self._select_group_names()
         self._trim_elements_and_nodes(selected)
         self._trim_node_sets()
@@ -45,6 +59,67 @@ class ActiveFilter:
         self._map_shell_metadata()
 
     # ----------------------------------------------------------------- private
+
+    def _drop_unsupported_elements(self):
+        """Drop elements LIMIT has no type for (points, TRI7, QUAD9...)."""
+        dropped = {
+            eid: e["type"] for eid, e in self.mesh.all_elements.items()
+            if not is_supported(e["type"])
+        }
+        if not dropped:
+            return
+        print(f"  WARNING: elements with no LIMIT equivalent were left out: "
+              f"{dict(Counter(dropped.values()))}")
+        self._drop_elements(dropped)
+
+    def _drop_solid_faces(self):
+        """Drop the 2D elements that only mesh a face of a solid.
+
+        Code_Aster needs them to apply loads and boundary conditions. Written
+        as LIMIT shells they would cover the solids, without any result. A real
+        shell glued on a solid is kept: it has a stress field or a thickness.
+        """
+        solid_faces = {
+            frozenset(e["connectivity"][i] for i in face)
+            for e in self.mesh.all_elements.values() if is_solid(e["type"])
+            for face in SOLID_FACES[e["type"]]
+        }
+        if not solid_faces:
+            return
+        candidates = {
+            eid: e for eid, e in self.mesh.all_elements.items()
+            if is_shell(e["type"])
+            and frozenset(e["connectivity"][:SHELL_CORNER_COUNT[e["type"]]]) in solid_faces
+        }
+        sigs = build_active_shell_signatures(self.mesh.all_nodes, candidates)
+        dropped = {
+            eid for eid, e in candidates.items()
+            if not (self.fields and self.fields.has_stress_on(e))
+            and not (self.shell_metadata
+                     and self.shell_metadata.get_thickness(eid, sigs) is not None)
+        }
+        if dropped:
+            print(f"  Left out {len(dropped)} 2D elements that only mesh solid faces")
+            self._drop_elements(dropped)
+
+    def _drop_elements(self, dropped):
+        """Remove elements; a group left empty survives as a node set."""
+        elements = self.mesh.all_elements
+        for name, data in list(self.mesh.element_sets.items()):
+            kept = [eid for eid in data["elements"] if eid not in dropped]
+            if kept:
+                data["elements"] = kept
+                continue
+            del self.mesh.element_sets[name]
+            if name in self.mesh.user_element_group_names:
+                self.mesh.user_element_group_names.discard(name)
+                if not self.mesh.node_sets.get(name):
+                    self.mesh.node_sets[name] = sorted(
+                        {n for eid in data["elements"] for n in elements[eid]["connectivity"]}
+                    )
+        self.mesh.all_elements = {
+            eid: e for eid, e in elements.items() if eid not in dropped
+        }
 
     def _select_group_names(self):
         """Pick the set of element-group names to keep.
