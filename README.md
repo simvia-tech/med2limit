@@ -98,6 +98,14 @@ med2limit model.rmed out.linp out.lui \
 
 Property prefixes are matched case-insensitively; the LIMIT prefixes are not.
 Omitting an option keeps the built-in convention shown in the table above.
+
+### Faces of solids
+
+Code_Aster models mesh some faces of the solids to apply loads and boundary
+conditions. LIMIT would read them as shells covering the solids, so they are left
+out unless they carry a stress field or a thickness. A group made only of such
+faces is written as a node set. Use `--keep-solid-faces` to export them anyway.
+
 # 01_exemple
 <img src="https://raw.githubusercontent.com/simvia-tech/med2limit/main/examples/images/01_exemple_LIMIT.png" width="50%">
 Code_aster Shell-Shell geometry successfully imported in LIMIT Software
@@ -169,7 +177,10 @@ The workflow will abort if the tag does not point to a commit on `main`, if the 
 
 ## Known limitations
 
-- Quadratic solids (C3D10, C3D15, C3D20) — node ordering not yet validated in LIMIT
+- Quadratic solids (C3D10, C3D15, C3D20) and C3D4 — node ordering checked against the
+  Abaqus convention, not yet validated by an import in LIMIT
+- 7-node triangles and 9-node quads (COQUE_3D) have no LIMIT equivalent and are left out
+- An elset mixing solids and shells gets no `*Section`
 - Shell elsets with mixed thicknesses use the most-frequent value (with warning)
 
 ## Acknowledgments

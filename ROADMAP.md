@@ -7,8 +7,8 @@ updated at least at every major or minor version bump.
 
 ### Features in development
 
-- **Quadratic element support** — extend the validated LIMIT node-ordering
-  to:
+- **Quadratic element support** — validate in LIMIT the node ordering now
+  implemented for:
   - `C3D10` (10-node tetrahedron)
   - `C3D15` (15-node pentahedron)
   - `C3D20` (20-node hexahedron)
