@@ -11,6 +11,7 @@ signatures (sorted tuple of rounded node coordinates), not by indices.
 This is immune to MEDCoupling renumbering and does not require any offset.
 """
 
+from .element_types import is_shell
 from .reader import MedFileReader
 
 
@@ -99,8 +100,8 @@ class ShellMetadata:
 
         for i in range(n_cells):
             conn = [int(x) for x in support_mesh.getNodeIdsOfCell(i)]
-            # Accept any 2D shell cell (3 or 4 nodes — triangles or quads)
-            if len(conn) not in (3, 4):
+            # Triangles and quads, linear or quadratic
+            if len(conn) not in (3, 4, 6, 8):
                 continue
             pts = [coords[nid] for nid in conn]
             sig = tuple(sorted(tuple(round(float(c), ndigits) for c in p) for p in pts))
@@ -110,11 +111,10 @@ class ShellMetadata:
 
 
 def build_active_shell_signatures(all_nodes, all_elements, ndigits=8):
-    """Build elem_id -> signature for all active shell elements (S3 and S4)."""
+    """Build elem_id -> signature for all active shell elements."""
     elem_to_sig = {}
-    SHELL_TYPES = {"S3", "S4"}
     for elem_id, elem_data in all_elements.items():
-        if elem_data["type"] not in SHELL_TYPES:
+        if not is_shell(elem_data["type"]):
             continue
         pts = [all_nodes[nid] for nid in elem_data["connectivity"]]
         sig = tuple(sorted(tuple(round(float(c), ndigits) for c in p) for p in pts))
