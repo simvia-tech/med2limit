@@ -173,7 +173,22 @@ git push origin 1.2.0
 
 The `Release` workflow then runs the full CI suite (tests + build), and if everything passes, builds the distributions, publishes them to PyPI and creates the GitHub release with the changelog notes attached.
 
-The workflow will abort if the tag does not point to a commit on `main`, if the tag does not match the version in `pyproject.toml`, or if no matching section exists in `CHANGELOG.md`. No PyPI token is needed: publication uses OIDC Trusted Publishing.
+The workflow will abort if the tag of a stable version does not point to a commit on `main`, if the tag does not match the version in `pyproject.toml`, or if no matching section exists in `CHANGELOG.md`. No PyPI token is needed: publication uses OIDC Trusted Publishing.
+
+### Release candidates
+
+To have a version tested before it is released, publish a release candidate. The steps are the same, with two differences:
+
+- the version, the changelog section and the tag end in `rcN` (e.g. `1.2.0rc1`);
+- the tag may point to a commit on any branch, so the changes can be validated before being merged into `main`.
+
+The GitHub release is marked as a pre-release, and `pip install med2limit` keeps installing the latest stable version. Testers must ask for the exact version:
+
+```bash
+pip install med2limit==1.2.0rc1
+```
+
+Avoid `pip install --pre`, which also installs development versions of the dependencies. A version number can never be reused on PyPI: publish `rc2` to fix `rc1`.
 
 ## Known limitations
 
