@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.0.4rc1] - 2026-12-22
 
 ### Fixed
 - `C3D4`, `C3D10`, `C3D15` and `C3D20` solids are no longer written inside out:
