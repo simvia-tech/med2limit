@@ -24,7 +24,8 @@ class ActiveFilter:
     def __init__(self, mesh, shell_metadata, requested_groups=None, requested_nsets=None):
         self.mesh = mesh
         self.shell_metadata = shell_metadata
-        self.requested_groups = set(requested_groups or [])
+        # Accept the MED spelling (SW_POA_1) as well as the LIMIT one (SW_POA1)
+        self.requested_groups = {mesh._clean(g) for g in requested_groups or []}
         self.requested_nsets = set(requested_nsets or [])
 
         self.active_elem_ids = set()
@@ -79,7 +80,12 @@ class ActiveFilter:
             ids = [eid for eid in data["elements"] if eid in self.mesh.all_elements]
             if not ids:
                 continue
-            kept_sets[name] = {"type": data["type"], "elements": ids}
+            types = sorted({self.mesh.all_elements[eid]["type"] for eid in ids})
+            kept_sets[name] = {
+                "type": self.mesh.all_elements[ids[0]]["type"],
+                "types": types,
+                "elements": ids,
+            }
             active_elem_ids.update(ids)
 
         if not active_elem_ids:

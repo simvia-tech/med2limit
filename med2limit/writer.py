@@ -82,7 +82,11 @@ def _write_sections(f, element_sets, shell_thickness, property_prefixes=None):
         if name not in section_names:
             continue
         elem_type = data["type"]
-        if is_solid(elem_type):
+        types = data.get("types", [elem_type])
+        if any(map(is_solid, types)) and any(map(is_shell, types)):
+            # Neither section would be valid for the whole elset
+            print(f"  WARNING: elset '{name}' mixes solids and shells, no Section written")
+        elif is_solid(elem_type):
             f.write(f"*Solid Section, elset={name}, material=MAT1\n,\n")
         elif is_shell(elem_type):
             thickness = representative_shell_thickness(name, data, shell_thickness)

@@ -5,7 +5,12 @@ The output of this module is plain Python dictionaries that downstream modules
 can consume without touching MEDCoupling directly.
 """
 
-from .element_types import med_to_limit, clean_name
+from .element_types import (
+    med_to_limit,
+    clean_name,
+    is_beam_or_truss,
+    is_result_carrying,
+)
 
 
 class MeshExtractor:
@@ -37,6 +42,7 @@ class MeshExtractor:
         self.node_sets = {}
         self.user_element_group_names = set()
         self.node_offsets = {}
+        self._first_element_id = {}  # (mesh position, level) -> global id
 
     # ---------------------------------------------------------------- public
 
@@ -77,12 +83,13 @@ class MeshExtractor:
         element_id = 1
         node_offset = 0
 
-        for mesh in self.meshes:
+        for mesh_pos, mesh in enumerate(self.meshes):
             mesh_name = mesh.getName()
             n_nodes = mesh.getCoords().getNumberOfTuples()
             levels = mesh.getNonEmptyLevels()
 
             for level in levels:
+                self._first_element_id[mesh_pos, level] = element_id
                 mesh_at_level = mesh.getMeshAtLevel(level)
                 geo_types = mesh_at_level.getAllGeoTypes()
 
@@ -115,13 +122,19 @@ class MeshExtractor:
 
             node_offset += n_nodes
 
+    def _iter_element_groups(self):
+        """Yield (raw group name, global element ids) for each group and level."""
+        for mesh_pos, mesh in enumerate(self.meshes):
+            for level in mesh.getNonEmptyLevels():
+                first_id = self._first_element_id[mesh_pos, level]
+                for gname in mesh.getGroupsOnSpecifiedLev(level):
+                    local_ids = mesh.getGroupArr(level, gname).toNumPyArray()
+                    yield gname, [int(l) + first_id for l in local_ids]
+
     def _extract_groups(self):
-        node_offset = 0
-
+        # ---- node groups (GROUP_NO, level 1) ----
         for mesh in self.meshes:
-            n_nodes = mesh.getCoords().getNumberOfTuples()
-
-            # ---- node groups (GROUP_NO, level 1) ----
+            node_offset = self.node_offsets[mesh.getName()]
             try:
                 node_group_names = mesh.getGroupsOnSpecifiedLev(1)
                 for gname in node_group_names:
@@ -132,45 +145,38 @@ class MeshExtractor:
             except Exception:
                 pass
 
-            # ---- element groups (GROUP_MA, levels 0, -1, -2, -3) ----
-            level_offset = {}
-            offset = 0
-            for level in (0, -1, -2, -3):
-                level_offset[level] = offset
-                try:
-                    offset += mesh.getMeshAtLevel(level).getNumberOfCells()
-                except Exception:
-                    pass
+        # ---- element groups (GROUP_MA) ----
+        raw_names = {}
+        for gname, global_ids in self._iter_element_groups():
+            cname = self._clean(gname)
+            # If an explicit active_groups filter is set, skip non-matching names.
+            # We compare both raw and cleaned form for convenience.
+            if self.active_groups and cname not in self.active_groups \
+                    and gname not in self.active_groups:
+                continue
+            if not global_ids:
+                continue
 
-            for level in (0, -1, -2, -3):
-                try:
-                    elem_group_names = mesh.getGroupsOnSpecifiedLev(level)
-                except Exception:
+            if raw_names.setdefault(cname, gname) != gname:
+                print(f"  WARNING: groups '{raw_names[cname]}' and '{gname}' share the "
+                      f"LIMIT name '{cname}' and are merged")
+
+            if cname in self.user_element_group_names:
+                # Same group on another level (e.g. solids + shells): one elset.
+                # Levels come highest dimension first. The edges of a group that
+                # already holds solids or shells carry no result and would only
+                # add stray beams to the model.
+                if is_beam_or_truss(self.all_elements[global_ids[0]]["type"]) \
+                        and is_result_carrying(self.element_sets[cname]["type"]):
                     continue
-                for gname in elem_group_names:
-                    if self.active_groups and self._clean(gname) not in self.active_groups \
-                            and gname not in self.active_groups:
-                        # If an explicit active_groups filter is set, skip non-matching names
-                        # We compare both raw and cleaned form for convenience.
-                        continue
-
-                    local_ids = mesh.getGroupArr(level, gname).toNumPyArray()
-                    global_ids = [int(l) + level_offset[level] + 1 for l in local_ids]
-                    cname = self._clean(gname)
-
-                    elem_type = None
-                    for eid in global_ids:
-                        if eid in self.all_elements:
-                            elem_type = self.all_elements[eid]["type"]
-                            break
-
-                    self.element_sets[cname] = {
-                        "type": elem_type,
-                        "elements": global_ids,
-                    }
-                    self.user_element_group_names.add(cname)
-
-            node_offset += n_nodes
+                known = self.element_sets[cname]["elements"]
+                self.element_sets[cname]["elements"] = list(dict.fromkeys(known + global_ids))
+            else:
+                self.element_sets[cname] = {
+                    "type": self.all_elements[global_ids[0]]["type"],
+                    "elements": global_ids,
+                }
+                self.user_element_group_names.add(cname)
 
     def _derive_node_sets_from_element_groups(self):
         """If an active_nset name matches an element group instead of a node group,
@@ -182,40 +188,16 @@ class MeshExtractor:
         if not self.active_nsets:
             return
 
-        node_offset = 0
-        for mesh in self.meshes:
-            n_nodes = mesh.getCoords().getNumberOfTuples()
+        derived = {}
+        for gname, global_ids in self._iter_element_groups():
+            cname = self._clean(gname)
+            # Only treat as nset if requested AND not already a real node set
+            if cname not in self.active_nsets or self.node_sets.get(cname):
+                continue
+            nodes = derived.setdefault(cname, set())
+            for eid in global_ids:
+                nodes.update(self.all_elements[eid]["connectivity"])
 
-            level_offset = {}
-            offset = 0
-            for level in (0, -1, -2, -3):
-                level_offset[level] = offset
-                try:
-                    offset += mesh.getMeshAtLevel(level).getNumberOfCells()
-                except Exception:
-                    pass
-
-            for level in (0, -1, -2, -3):
-                try:
-                    elem_group_names = mesh.getGroupsOnSpecifiedLev(level)
-                except Exception:
-                    continue
-                for gname in elem_group_names:
-                    cname = self._clean(gname)
-                    # Only treat as nset if requested AND not already a real node set
-                    if cname not in self.active_nsets:
-                        continue
-                    if cname in self.node_sets and self.node_sets[cname]:
-                        continue
-
-                    local_ids = mesh.getGroupArr(level, gname).toNumPyArray()
-                    global_ids = [int(l) + level_offset[level] + 1 for l in local_ids]
-
-                    nodes = set()
-                    for eid in global_ids:
-                        if eid in self.all_elements:
-                            nodes.update(self.all_elements[eid]["connectivity"])
-                    if nodes:
-                        self.node_sets[cname] = sorted(nodes)
-
-            node_offset += n_nodes
+        for cname, nodes in derived.items():
+            if nodes:
+                self.node_sets[cname] = sorted(nodes)
