@@ -28,11 +28,22 @@ MED_TO_LIMIT = {
 }
 
 
-# Validated MED → LIMIT local-node permutations for linear 3D solids.
-# Identified by direct LIMIT_CAE geometry tests.
+# MED → LIMIT local-node permutations for 3D solids. MED numbers solids with
+# the opposite orientation to Abaqus/LIMIT: written as-is, they are inside out.
+#
+# C3D8 and C3D6 were identified by direct LIMIT_CAE geometry tests. The others
+# apply the same corner swap; for quadratic elements the mid-side nodes follow
+# the edges of the renumbered corners.
 NODE_REORDER = {
-    "C3D8": [0, 3, 2, 1, 4, 7, 6, 5],
+    "C3D4": [0, 2, 1, 3],
     "C3D6": [0, 2, 1, 3, 5, 4],
+    "C3D8": [0, 3, 2, 1, 4, 7, 6, 5],
+    "C3D10": [0, 2, 1, 3,
+              6, 5, 4, 7, 9, 8],
+    "C3D15": [0, 2, 1, 3, 5, 4,
+              8, 7, 6, 11, 10, 9, 12, 14, 13],
+    "C3D20": [0, 3, 2, 1, 4, 7, 6, 5,
+              11, 10, 9, 8, 15, 14, 13, 12, 16, 19, 18, 17],
 }
 
 
@@ -62,7 +73,7 @@ def is_result_carrying(elem_type: str) -> bool:
 
 
 def get_reorder_indices(elem_type: str, n_nodes: int):
-    """Return the validated MED→LIMIT local-node permutation, or identity."""
+    """Return the MED→LIMIT local-node permutation, or identity."""
     perm = NODE_REORDER.get(elem_type)
     if perm is None or len(perm) != n_nodes:
         return list(range(n_nodes))
@@ -70,7 +81,7 @@ def get_reorder_indices(elem_type: str, n_nodes: int):
 
 
 def reorder_connectivity(elem_type: str, connectivity):
-    """Reorder a connectivity list with the validated MED→LIMIT permutation."""
+    """Reorder a connectivity list with the MED→LIMIT permutation."""
     order = get_reorder_indices(elem_type, len(connectivity))
     return [connectivity[i] for i in order]
 
