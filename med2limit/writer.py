@@ -192,6 +192,7 @@ class LuiWriter:
                 self.filter.active_node_ids,
                 self.filter.active_elem_ids,
                 self.fields,
+                self.mesh.node_offsets,
             )
 
             for it in range(n_ts):

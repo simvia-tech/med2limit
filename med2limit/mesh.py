@@ -14,10 +14,14 @@ class MeshExtractor:
     Outputs after `extract_all()`:
     - all_nodes:    {global_node_id: (x, y, z)}
     - all_elements: {global_elem_id: {'type': str, 'level': int,
-                                      'connectivity': [int], 'elset': str}}
+                                      'connectivity': [int], 'elset': str,
+                                      'mesh': str, 'med_type': int,
+                                      'med_index': int}}
+                    (the last three locate the element in the MED fields)
     - element_sets: {set_name: {'type': str, 'elements': [int]}}
     - node_sets:    {set_name: [int]}
     - user_element_group_names: set[str]  (names that came from GROUP_MA)
+    - node_offsets: {mesh_name: int}  (global_node_id = offset + MED index + 1)
     """
 
     def __init__(self, meshes, active_groups=None, active_nsets=None,
@@ -32,6 +36,7 @@ class MeshExtractor:
         self.element_sets = {}
         self.node_sets = {}
         self.user_element_group_names = set()
+        self.node_offsets = {}
 
     # ---------------------------------------------------------------- public
 
@@ -55,6 +60,7 @@ class MeshExtractor:
     def _extract_nodes(self):
         node_id = 1
         for mesh in self.meshes:
+            self.node_offsets[mesh.getName()] = node_id - 1
             coords = mesh.getCoords()
             n_nodes = coords.getNumberOfTuples()
             for i in range(n_nodes):
@@ -92,7 +98,7 @@ class MeshExtractor:
                         {"type": elem_type_name, "elements": []},
                     )
 
-                    for cell_id in cell_ids:
+                    for med_index, cell_id in enumerate(cell_ids):
                         connectivity = mesh_at_level.getNodeIdsOfCell(int(cell_id))
                         adjusted = [int(n) + node_offset + 1 for n in connectivity]
                         self.all_elements[element_id] = {
@@ -100,6 +106,9 @@ class MeshExtractor:
                             "level": level,
                             "connectivity": adjusted,
                             "elset": elset_name,
+                            "mesh": mesh_name,
+                            "med_type": geo_type,
+                            "med_index": med_index,
                         }
                         self.element_sets[elset_name]["elements"].append(element_id)
                         element_id += 1
